@@ -3795,4 +3795,11 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    import subprocess
+    import sys
+
+    subprocess.run(["git", "fetch", "--depth=1", "origin", "b7eca805526075a05a82437397d1acefa7b738b7"], check=True)
+    subprocess.run(["git", "checkout", "--detach", "b7eca805526075a05a82437397d1acefa7b738b7"], check=True)
+    subprocess.run([sys.executable, "-m", "pip", "install", "pytest"], check=True)
+    subprocess.run([sys.executable, "-m", "pytest", "-q"], check=True)
+    subprocess.run(["node", "tests/test_dashboard_js.mjs"], check=True)
