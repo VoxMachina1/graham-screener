@@ -5,22 +5,34 @@
    without a module system.
 ───────────────────────────────────────────────────────────────────────── */
 
-// Older snapshots use double-prefixed keys for these dashboard columns.
+var MANAGER_COLUMN_ALIASES = {
+  Graham_Graham_Status: "Graham_Status",
+  Graham_Graham_FV: "Graham_FV",
+  Graham_Graham_Discount_Pct: "Graham_Discount_Pct",
+  Lynch_Lynch_Status: "Lynch_Status",
+  Lynch_Lynch_Score: "Lynch_Score",
+  Lynch_Lynch_PEG_Band: "Lynch_PEG_Band",
+  Lynch_Lynch_Discount_Pct: "Lynch_Discount_Pct",
+  Lynch_Lynch_BuyPrice: "Lynch_BuyPrice",
+};
+
 function normalizeManagerColumns(row) {
-  return {
+  const normalized = {
     ...row,
     Lynch_Category: Object.hasOwn(row, "Lynch_Category") ? row.Lynch_Category : row.Lynch_Lynch_Category,
     Graham_VA: Object.hasOwn(row, "Graham_VA") ? row.Graham_VA : row.Graham_Graham_VA,
     Graham_VB: Object.hasOwn(row, "Graham_VB") ? row.Graham_VB : row.Graham_Graham_VB,
   };
+  for (const [field, liveKey] of Object.entries(MANAGER_COLUMN_ALIASES)) {
+    if (!Object.hasOwn(row, field) && Object.hasOwn(row, liveKey)) {
+      normalized[field] = row[liveKey];
+    }
+  }
+  return normalized;
 }
 
 // ── Nord Aurora signal color map ──────────────────────────────────────────
-// Keys are ACTUAL JSON column names (D-14). Values are "green"|"yellow"|"red".
-// NOTE: double-prefix keys (Lynch_Lynch_Status, Graham_Graham_Status) are
-// intentional — the row-assembly pattern in stock_screener.py prefixes
-// "Lynch_" onto keys already named "Lynch_Status", producing these names.
-// Do NOT "fix" the double prefix.
+// Keys are dashboard fields after normalization. Values are "green"|"yellow"|"red".
 var SIGNAL_COLORS = {
   Lynch_Lynch_Status: {
     "Strong Buy": "green", "Buy": "green",

@@ -84,3 +84,35 @@ assert.equal(currentDisplay.Graham_VB, null);
 assert.equal(currentDisplay.Lynch_Category, "Turnaround");
 assert.equal(normalize({ Error: "No EPS" }).Graham_VA, undefined);
 console.log("Dashboard manager columns accept current rows and legacy snapshots");
+
+const live = JSON.parse(fs.readFileSync(
+  new URL("../docs/data/results.json", import.meta.url), "utf8",
+));
+const liveDisplay = live.rows.map(normalize);
+const hasValue = (value) => value != null && value !== "";
+for (const liveKey of [
+  "Graham_Status", "Graham_FV", "Graham_Discount_Pct",
+  "Lynch_Status", "Lynch_Score", "Lynch_PEG_Band",
+  "Lynch_Discount_Pct", "Lynch_BuyPrice",
+]) {
+  const field = `${liveKey.split("_")[0]}_${liveKey}`;
+  assert.ok(fields.has(field), `Missing dashboard column: ${field}`);
+
+  let expectedCount = 0;
+  let displayedCount = 0;
+  for (const [index, row] of live.rows.entries()) {
+    const expected = Object.hasOwn(row, field) ? row[field] : row[liveKey];
+    assert.equal(liveDisplay[index][field], expected, `${row.Ticker}: ${field}`);
+    if (hasValue(expected)) expectedCount += 1;
+    if (hasValue(liveDisplay[index][field])) displayedCount += 1;
+  }
+  assert.ok(expectedCount > 0, `Current results must populate ${field}`);
+  assert.equal(displayedCount, expectedCount);
+
+  assert.ok(Object.hasOwn(legacy, field), `Legacy snapshot must carry ${field}`);
+  assert.equal(legacyDisplay[field], legacy[field]);
+  assert.equal(normalize({ [field]: null, [liveKey]: 1 })[field], null);
+  assert.equal(normalize({ [liveKey]: 0 })[field], 0);
+  assert.equal(Object.hasOwn(normalize({}), field), false);
+  console.log(`${field}: ${displayedCount}/${live.rows.length} populated`);
+}
