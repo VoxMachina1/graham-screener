@@ -131,17 +131,23 @@ for (const field of directFields) {
     assert.equal(liveDisplay[index][field], row[field], `${row.Ticker}: ${field}`);
   }
 }
-const gateRows = liveDisplay.filter((row) => row.Stalwart_Gate != null);
-if (gateRows.length) {
-  assert.equal(gateRows.length, live.rows.length);
-  for (const row of gateRows) {
-    if (row.Lynch_Category === "Stalwart") {
-      assert.match(row.Stalwart_Gate, /^(Pass|Fail)$/);
-      assert.match(row.Stalwart_Gate_Detail, /Scale: .+, Dividend record: .+, Earnings stability: .+/);
-    } else {
-      assert.equal(row.Stalwart_Gate, "NA");
-    }
-    if (row.shareholder_yield_partial === true) assert.equal(row.Net_Buyback_Yield_Pct, null);
+const stalwarts = liveDisplay.filter((row) => row.Lynch_Category === "Stalwart");
+assert.ok(stalwarts.length > 0, "Current results must include band Stalwarts");
+for (const row of liveDisplay) {
+  if (row.Lynch_Category === "Stalwart") {
+    assert.match(row.Stalwart_Gate, /^(Pass|Fail)$/);
+    assert.match(row.Stalwart_Gate_Detail, /Scale: .+, Dividend record: .+, Earnings stability: .+/);
+  } else {
+    assert.equal(row.Stalwart_Gate, "NA");
+    assert.equal(row.Stalwart_Gate_Detail, "NA");
+  }
+  assert.ok(row.div_paid_years === null || Array.isArray(row.div_paid_years), row.Ticker);
+  if (row.shareholder_yield_partial === true) {
+    assert.equal(row.Net_Buyback_Yield_Pct, null);
+    assert.ok(Math.abs(row.Shareholder_Yield_Pct - row.DivYield_Pct) <= 0.011);
+  } else if (row.shareholder_yield_partial === false) {
+    assert.equal(typeof row.Net_Buyback_Yield_Pct, "number");
+    assert.ok(Math.abs(row.Shareholder_Yield_Pct - row.DivYield_Pct - row.Net_Buyback_Yield_Pct) <= 0.011);
   }
 }
 const format = (field, value) => columns.find((column) => column.field === field)
@@ -151,4 +157,4 @@ assert.equal(format("div_paid_years", []), "None");
 assert.equal(format("shareholder_yield_partial", true), "Dividend only");
 assert.equal(format("shareholder_yield_partial", false), "Complete");
 assert.equal(format("shareholder_yield_partial", null), "—");
-console.log(`Queue columns are in Summary. Verified direct keys on ${live.rows.length} rows, including ${gateRows.length} with the gate schema.`);
+console.log(`Queue columns are in Summary. Verified direct keys on ${live.rows.length} rows, including ${stalwarts.length} band Stalwarts.`);
