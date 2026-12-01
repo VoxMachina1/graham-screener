@@ -3728,4 +3728,19 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    import json
+    import yfinance as yf
+    from concurrent.futures import ThreadPoolExecutor
+    rows = {r["Ticker"]: r for r in json.load(open("docs/data/results.json"))["rows"]}
+    def probe(symbol):
+        r = rows[symbol]
+        ticker = yf.Ticker(symbol)
+        cf = ticker.quarterly_cashflow.sort_index(axis=1, ascending=False).iloc[:, :4]
+        line = "Net Common Stock Issuance"
+        valid = len(cf.columns) == 4 and line in cf.index and cf.loc[line].notna().all()
+        net = float(cf.loc[line].sum()) if valid else None
+        buyback = -net / r["MarketCap_USD"] * 100 if valid else None
+        old = r["Shareholder_Yield_Pct"] - r["DivYield_Pct"]
+        print(symbol, [str(d.date()) for d in cf.columns], net, old, buyback, r["DivYield_Pct"] + (buyback or 0), flush=True)
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        list(pool.map(probe, ["AAPL", "DECK", "TROW", "MSFT", "XOM"]))
