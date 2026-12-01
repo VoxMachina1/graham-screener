@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import vm from "node:vm";
 
 const html = fs.readFileSync(
   new URL("../docs/index.html", import.meta.url),
@@ -50,6 +51,9 @@ assert.ok(columns.length >= 60, "Dashboard should expose the complete column set
 const fields = new Set(columns.map((column) => column.field));
 for (const requiredField of [
   "Ticker",
+  "Graham_VA",
+  "Graham_VB",
+  "Lynch_Category",
   "OverallScore",
   "Trap_Reasons",
   "DCF_Intrinsic_Value",
@@ -60,3 +64,23 @@ for (const requiredField of [
 }
 
 console.log(`Dashboard buildColumns() returned ${columns.length} columns`);
+
+const app = fs.readFileSync(new URL("../docs/app.js", import.meta.url), "utf8");
+const normalize = vm.runInNewContext(app + "\nnormalizeManagerColumns");
+const snapshot = JSON.parse(fs.readFileSync(
+  new URL("../docs/data/snapshots/2026-07-07.json", import.meta.url), "utf8",
+));
+const legacy = snapshot.rows.find((row) => row.Graham_Graham_VA != null);
+const legacyDisplay = normalize(legacy);
+assert.equal(legacyDisplay.Graham_VA, legacy.Graham_Graham_VA);
+assert.equal(legacyDisplay.Graham_VB, legacy.Graham_Graham_VB);
+assert.equal(legacyDisplay.Lynch_Category, legacy.Lynch_Lynch_Category);
+
+const currentDisplay = normalize({
+  ...legacy, Graham_VA: 45, Graham_VB: null, Lynch_Category: "Turnaround",
+});
+assert.equal(currentDisplay.Graham_VA, 45);
+assert.equal(currentDisplay.Graham_VB, null);
+assert.equal(currentDisplay.Lynch_Category, "Turnaround");
+assert.equal(normalize({ Error: "No EPS" }).Graham_VA, undefined);
+console.log("Dashboard manager columns accept current rows and legacy snapshots");

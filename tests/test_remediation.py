@@ -1,8 +1,10 @@
 """Offline regression tests for the July 2026 model-audit remediation."""
 
+import json
 import os
 import sys
 from datetime import date
+from unittest.mock import patch
 
 import pandas as pd
 
@@ -254,9 +256,8 @@ def test_nasdaq_fetch_uses_component_list_page():
     assert members == {"AAPL", "BRK-B"}
 
 
-def test_negative_eps_is_retained_as_a_warning_not_a_fetch_error():
-    original = screener.get_combined_data
-    synthetic = {
+def _fundamentals_fixture():
+    return {
         "price": 10.0,
         "market_cap_b": 5.0,
         "annual_eps": [-3.0, -2.0, -1.0],
@@ -305,6 +306,10 @@ def test_negative_eps_is_retained_as_a_warning_not_a_fetch_error():
         "beta": 1.0,
     }
 
+def test_negative_eps_is_retained_as_a_warning_not_a_fetch_error():
+    original = screener.get_combined_data
+    synthetic = _fundamentals_fixture()
+
     try:
         screener.get_combined_data = lambda _ticker: synthetic
         row = screener.process_ticker("LOSS", aaa_yield=5.0, risk_free_rate=4.0)
@@ -317,6 +322,34 @@ def test_negative_eps_is_retained_as_a_warning_not_a_fetch_error():
     assert row["Graham_Discount_Pct"] == screener.WORST_DISCOUNT
     assert "Non-positive EPS" in row["Valuation_Input_Warning"]
     assert row["OverallScore"] is not None
+
+
+def test_run_screener_populates_manager_columns():
+    common = dict(_fundamentals_fixture(), annual_eps=[1.0, 1.5, 2.0], ttm_eps=2.0)
+    cases = {
+        "SLOW": (dict(growth_pct=7.0), 39.60, 24.64, "Slow"),
+        "STAL": (dict(growth_pct=11.0), 53.68, 31.68, "Stalwart"),
+        "FAST": (dict(growth_pct=18.0), 67.76, 38.72, "Fast"),
+        "CYCL": (dict(growth_pct=7.0, sector="Energy", annual_eps=[1.0, 0.1, 4.0]),
+                 39.60, 24.64, "Cyclical"),
+        "ASST": (dict(growth_pct=7.0, pb_ratio=0.7, current_ratio=2.0, earnings_yield=20.0),
+                 39.60, 24.64, "Asset Play"),
+        "TURN": (dict(growth_pct=None, annual_eps=[-2.0, -1.0, 1.0], dist_5y_low=15.0),
+                 None, None, "Turnaround"),
+    }
+    universe = pd.DataFrame({"ticker": list(cases), "indexes": ["Fixture"] * len(cases)})
+    with (patch.object(screener, "get_combined_data",
+                       side_effect=lambda ticker: {**common, **cases[ticker][0]}),
+          patch.object(screener, "_compute_piotroski", return_value=6),
+          patch.object(screener, "_compute_altman_z", return_value=2.0)):
+        results = screener.run_screener(universe, aaa_yield=5.0, risk_free_rate=4.0)
+
+    assert {"Graham_Graham_VA", "Lynch_Lynch_Category"}.isdisjoint(results.columns)
+    rows = json.loads(results.to_json(orient="records"))
+    for row in rows:
+        _, va, vb, category = cases[row["Ticker"]]
+        assert (row["Graham_VA"], row["Graham_VB"], row["Lynch_Category"]) == (va, vb, category)
+        print(f"  {row['Ticker']}: VA={va}, VB={vb}, Lynch={category}")
 
 
 def test_trap_reasons_are_explicit_and_warning_only():
@@ -427,6 +460,7 @@ def run_all():
         test_output_guard_rejects_misordered_dcf_range,
         test_nasdaq_fetch_uses_component_list_page,
         test_negative_eps_is_retained_as_a_warning_not_a_fetch_error,
+        test_run_screener_populates_manager_columns,
         test_trap_reasons_are_explicit_and_warning_only,
         test_first_weekday_snapshot_logic_handles_weekends,
         test_reverse_fcff_is_pure_without_api_credentials,

@@ -5,6 +5,16 @@
    without a module system.
 ───────────────────────────────────────────────────────────────────────── */
 
+// Older snapshots use double-prefixed keys for these dashboard columns.
+function normalizeManagerColumns(row) {
+  return {
+    ...row,
+    Lynch_Category: Object.hasOwn(row, "Lynch_Category") ? row.Lynch_Category : row.Lynch_Lynch_Category,
+    Graham_VA: Object.hasOwn(row, "Graham_VA") ? row.Graham_VA : row.Graham_Graham_VA,
+    Graham_VB: Object.hasOwn(row, "Graham_VB") ? row.Graham_VB : row.Graham_Graham_VB,
+  };
+}
+
 // ── Nord Aurora signal color map ──────────────────────────────────────────
 // Keys are ACTUAL JSON column names (D-14). Values are "green"|"yellow"|"red".
 // NOTE: double-prefix keys (Lynch_Lynch_Status, Graham_Graham_Status) are

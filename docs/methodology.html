@@ -87,16 +87,27 @@
       </dl>
 
       <h3>Company Categories</h3>
-      <p>Column: <code>Lynch_Lynch_Category</code> — automatically assigned based on the EPS growth rate.
-         Lynch defined six categories in <em>One Up on Wall Street</em> (Ch. 8); this screener uses a
-         simplified three-category version covering the growth-stock spectrum.</p>
+      <p><code>Lynch_Category</code> is a screening tag. The screener checks Turnaround,
+         Cyclical, and Asset Play in that order before applying the EPS growth bands.</p>
       <dl>
-        <dt>Slow Grower</dt>
-        <dd>Growth below 10% — mature companies growing near GDP rate; Lynch expected modest, bond-like returns</dd>
+        <dt>Turnaround</dt>
+        <dd>Positive trailing EPS after a negative annual print, price within 30% above its five-year low,
+            Piotroski F-score of at least 5, and Altman Z'' above 1.1.</dd>
+        <dt>Cyclical</dt>
+        <dd>Energy or Basic Materials with at least three annual EPS observations, a nonzero mean,
+            and either an EPS range of at least 1.5 times the absolute mean or a transition between
+            positive and nonpositive EPS.</dd>
+        <dt>Asset Play</dt>
+        <dd>P/B below 1, current ratio at least 2, positive net working capital that covers long-term
+            debt, and positive earnings yield.</dd>
+        <dt>Slow</dt>
+        <dd>Positive EPS growth below 10%.</dd>
         <dt>Stalwart</dt>
-        <dd>Growth between 10% and 20% — large, steady compounders; Lynch expected 30–50% gains over several years</dd>
-        <dt>Fast Grower</dt>
-        <dd>Growth above 20% — Lynch's favourite category; small, aggressive enterprises that can return 10–100×, but carry the most valuation risk</dd>
+        <dd>EPS growth from 10% through 12%.</dd>
+        <dt>Fast</dt>
+        <dd>EPS growth above 12%. The screener extends Lynch's Fast band into the range below 20%.</dd>
+        <dt>Unclassified</dt>
+        <dd>No earlier rule applies and growth is missing or nonpositive.</dd>
       </dl>
 
       <h3>Key Metrics</h3>
@@ -162,7 +173,7 @@
 
       <h3>Fair Value Formulas</h3>
 
-      <p><strong>Version A (<code>Graham_Graham_VA</code>):</strong>
+      <p><strong>Canonical 1974 Version A (<code>Graham_VA</code>):</strong>
         EPS &times; (8.5 + 2 &times; Growth%) &times; 4.4 &divide; AAA_Yield</p>
       <dl>
         <dt>8.5</dt>
@@ -175,13 +186,13 @@
         <dd>Current Moody's AAA corporate bond yield, fetched live from FRED on each run</dd>
       </dl>
 
-      <p><strong>Version B (<code>Graham_Graham_VB</code>):</strong>
+      <p><strong>Version B (<code>Graham_VB</code>):</strong>
         EPS &times; (7 + Growth%) &times; 4.4 &divide; AAA_Yield</p>
       <p>Version B uses a lower base P/E (7 vs. 8.5) and a single-multiple growth term
          instead of double — a more conservative variant of the same rate-adjusted formula.</p>
 
-      <p><strong><code>Graham_Graham_FV</code> = MIN(VA, VB)</strong> —
-         always uses the more conservative of the two estimates as the definitive fair value.</p>
+      <p>Both formulas cap growth at 15%. Current runs use VA for the Graham status and discount.
+         <code>Graham_FV</code> stores the lower of VA and VB for reference.</p>
 
       <h3>Graham Discount</h3>
       <p>
