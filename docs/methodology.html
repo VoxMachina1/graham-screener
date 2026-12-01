@@ -110,6 +110,30 @@
         <dd>No earlier rule applies and growth is missing or nonpositive.</dd>
       </dl>
 
+      <h3>Stalwart Character Gate</h3>
+      <p>The growth band assigns <code>Lynch_Category</code>. The character gate uses that
+         label unchanged and determines whether a band Stalwart qualifies for the Stalwart
+         sleeve at portfolio construction.</p>
+      <ul>
+        <li>Market capitalization of at least $50 billion.</li>
+        <li><code>Div_Record</code> passes with dividends in each of the last 20 completed
+            calendar years. <code>div_paid_years</code> lists recorded payment years.</li>
+        <li><code>EPS_Positive_Years_10</code> is at least nine, using the ten-year SEC EPS series.</li>
+      </ul>
+      <p>All three legs must pass. A missing input fails the gate and the detail identifies
+         the missing leg. Rows outside the Stalwart band show <code>NA</code>.</p>
+
+      <h3>Shareholder Yield</h3>
+      <p>Net buyback yield is the negative of trailing-12-month Net Common Stock Issuance
+         in dollars divided by market capitalization. The screener sums the latest four
+         consecutive quarterly cash-flow observations. Net issuance produces a negative
+         buyback yield. The value score uses total shareholder yield, which adds dividend
+         yield to net buyback yield. If the quarter data or comparable market cap is
+         unavailable, the total uses dividend yield alone and the dashboard shows
+         <strong>Dividend only</strong> under Yield Coverage.</p>
+      <p>Review debt-funded buybacks at high prices and fair-weather buybacks that vanish
+         when earnings dip.</p>
+
       <h3>Key Metrics</h3>
       <dl>
         <dt><code>Lynch_PEG</code></dt>

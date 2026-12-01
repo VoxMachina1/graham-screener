@@ -116,3 +116,39 @@ for (const liveKey of [
   assert.equal(Object.hasOwn(normalize({}), field), false);
   console.log(`${field}: ${displayedCount}/${live.rows.length} populated`);
 }
+
+const summarySource = html.match(/const SUMMARY_COLS = new Set\(\[[\s\S]*?\]\);/);
+assert.ok(summarySource, "Dashboard must define its Summary preset");
+const summary = vm.runInNewContext(summarySource[0] + "\nSUMMARY_COLS");
+const directFields = [
+  "Stalwart_Gate", "Stalwart_Gate_Detail", "div_paid_years",
+  "Shareholder_Yield_Pct", "Net_Buyback_Yield_Pct", "shareholder_yield_partial",
+];
+for (const field of directFields) {
+  assert.ok(fields.has(field), `Missing dashboard column: ${field}`);
+  assert.ok(summary.has(field), `Missing Summary column: ${field}`);
+  for (const [index, row] of live.rows.entries()) {
+    assert.equal(liveDisplay[index][field], row[field], `${row.Ticker}: ${field}`);
+  }
+}
+const gateRows = liveDisplay.filter((row) => row.Stalwart_Gate != null);
+if (gateRows.length) {
+  assert.equal(gateRows.length, live.rows.length);
+  for (const row of gateRows) {
+    if (row.Lynch_Category === "Stalwart") {
+      assert.match(row.Stalwart_Gate, /^(Pass|Fail)$/);
+      assert.match(row.Stalwart_Gate_Detail, /Scale: .+, Dividend record: .+, Earnings stability: .+/);
+    } else {
+      assert.equal(row.Stalwart_Gate, "NA");
+    }
+    if (row.shareholder_yield_partial === true) assert.equal(row.Net_Buyback_Yield_Pct, null);
+  }
+}
+const format = (field, value) => columns.find((column) => column.field === field)
+  .formatter({ getValue: () => value });
+assert.equal(format("div_paid_years", [2005, 2006]), "2005, 2006");
+assert.equal(format("div_paid_years", []), "None");
+assert.equal(format("shareholder_yield_partial", true), "Dividend only");
+assert.equal(format("shareholder_yield_partial", false), "Complete");
+assert.equal(format("shareholder_yield_partial", null), "—");
+console.log(`Queue columns are in Summary. Verified direct keys on ${live.rows.length} rows, including ${gateRows.length} with the gate schema.`);

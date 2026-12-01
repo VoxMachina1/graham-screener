@@ -31,6 +31,7 @@ from stock_screener import (
     _compute_ev_ebit,
     _compute_roic,
     _compute_shareholder_yield,
+    _net_common_stock_issuance_ttm,
     _compute_price_signals,
     _yf_row,
 )
@@ -169,41 +170,49 @@ def test_roic_cash_defaults_to_zero_when_none():
 
 # ── _compute_shareholder_yield ───────────────────────────────────────────────
 
-def test_shareholder_yield_div_only_partial_true():
-    # shares_now=None → net_buyback=None → partial=True, total=div_yield
-    total, partial = _compute_shareholder_yield(div_yield=2.0, shares_now=None, shares_prev=1000)
-    assert total == 2.0, f"expected 2.0, got {total}"
-    assert partial is True
+def _quarterly_issuance(values, dates=None):
+    if dates is None:
+        dates = ["2025-03-31", "2025-12-31", "2025-09-30", "2025-06-30", "2024-12-31"]
+    return pd.DataFrame(
+        [values], columns=pd.to_datetime(dates), index=["Net Common Stock Issuance"],
+    )
 
 
 def test_shareholder_yield_div_plus_buyback():
-    # shares_prev=1000, shares_now=900 → net_buyback = (1000-900)/1000*100 = 10.0
-    # total = 2.0 + 10.0 = 12.0; partial=False
-    total, partial = _compute_shareholder_yield(div_yield=2.0, shares_now=900, shares_prev=1000)
-    assert abs(total - 12.0) < 1e-9, f"expected 12.0, got {total}"
-    assert partial is False
+    ttm = _net_common_stock_issuance_ttm(_quarterly_issuance([-10, -20, -30, -40, -500]))
+    assert ttm == -100
+    assert _compute_shareholder_yield(2.0, ttm, 1000) == (12.0, False, 10.0)
 
 
 def test_shareholder_yield_dilution_negative_buyback():
-    # shares_now=1100, shares_prev=1000 → net_buyback = (1000-1100)/1000*100 = -10.0
-    # total = 1.0 + (-10.0) = -9.0; partial=False
-    total, partial = _compute_shareholder_yield(div_yield=1.0, shares_now=1100, shares_prev=1000)
-    assert abs(total - (-9.0)) < 1e-9, f"expected -9.0, got {total}"
-    assert partial is False
+    ttm = _net_common_stock_issuance_ttm(_quarterly_issuance([10, 20, 30, 40, 500]))
+    assert _compute_shareholder_yield(1.0, ttm, 1000) == (-9.0, False, -10.0)
 
 
-def test_shareholder_yield_both_none_shares():
-    # shares_now=None AND shares_prev=None → partial=True, total=div_yield
-    total, partial = _compute_shareholder_yield(div_yield=3.0, shares_now=None, shares_prev=None)
-    assert total == 3.0
-    assert partial is True
+def test_shareholder_yield_div_only_partial_true():
+    cashflow = _quarterly_issuance([10, None, 30, 40, 500])
+    ttm = _net_common_stock_issuance_ttm(cashflow)
+    assert ttm is None
+    assert _compute_shareholder_yield(2.0, ttm, 1000) == (2.0, True, None)
 
 
-def test_shareholder_yield_zero_div_partial_true():
-    # div_yield=0, no buyback data → total=0.0, partial=True
-    total, partial = _compute_shareholder_yield(div_yield=0.0, shares_now=None, shares_prev=None)
-    assert total == 0.0
-    assert partial is True
+def test_shareholder_yield_missing_statement_or_cap():
+    cashflow = _quarterly_issuance([10, 20, 30, 40, 500])
+    assert _net_common_stock_issuance_ttm(None) is None
+    assert _net_common_stock_issuance_ttm(cashflow.rename(index={"Net Common Stock Issuance": "Other"})) is None
+    assert _net_common_stock_issuance_ttm(cashflow.iloc[:, :3]) is None
+    assert _compute_shareholder_yield(3.0, 100, None) == (3.0, True, None)
+
+
+def test_shareholder_yield_requires_consecutive_quarters():
+    dates = ["2025-12-31", "2025-06-30", "2025-03-31", "2024-12-31"]
+    assert _net_common_stock_issuance_ttm(_quarterly_issuance([20, 40, 10, 500], dates)) is None
+
+
+def test_shareholder_yield_distinguishes_zero_from_missing():
+    ttm = _net_common_stock_issuance_ttm(_quarterly_issuance([0, 0, 0, 0, 500]))
+    assert _compute_shareholder_yield(0.0, ttm, 1000) == (0.0, False, 0.0)
+    assert _compute_shareholder_yield(0.0, None, 1000) == (0.0, True, None)
 
 
 # ── _compute_price_signals ───────────────────────────────────────────────────
@@ -351,8 +360,9 @@ def run_all():
         test_shareholder_yield_div_only_partial_true,
         test_shareholder_yield_div_plus_buyback,
         test_shareholder_yield_dilution_negative_buyback,
-        test_shareholder_yield_both_none_shares,
-        test_shareholder_yield_zero_div_partial_true,
+        test_shareholder_yield_missing_statement_or_cap,
+        test_shareholder_yield_requires_consecutive_quarters,
+        test_shareholder_yield_distinguishes_zero_from_missing,
         # Price signals
         test_price_signals_full_52_bars,
         test_price_signals_short_history_8_to_51,

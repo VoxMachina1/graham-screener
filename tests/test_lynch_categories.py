@@ -3,7 +3,7 @@ import sys
 import os
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from stock_screener import lynch_classify, lynch_metrics
+from stock_screener import _stalwart_character_gate, lynch_classify, lynch_metrics
 
 
 def _base(**kw):
@@ -113,6 +113,33 @@ def test_provisional_bands_tightened_in_metrics():
     print("OK provisional bands")
 
 
+def test_stalwart_gate_trow_fails_scale_only():
+    category, _ = _base(g=11.0)
+    assert category == "Stalwart"
+    assert _stalwart_character_gate(22_467_486_000, 1, 10) == (
+        "Fail", "Scale: Fail, Dividend record: Pass, Earnings stability: Pass"
+    )
+
+
+def test_stalwart_gate_deck_filed_archetype():
+    # DECK is Fast. Use the filed air-pocket scenario and isolate the
+    # dividend and earnings criteria with the permissive $10B size floor.
+    category, _ = _base(g=25.0)
+    assert category == "Fast"
+    assert _stalwart_character_gate(11_604_749_000, 0, 8, market_cap_floor=10e9) == (
+        "Fail", "Scale: Pass, Dividend record: Fail, Earnings stability: Fail"
+    )
+
+
+def test_stalwart_gate_inclusive_thresholds_and_missing_inputs():
+    assert _stalwart_character_gate(50e9, 1, 9) == (
+        "Pass", "Scale: Pass, Dividend record: Pass, Earnings stability: Pass"
+    )
+    assert _stalwart_character_gate(None, None, None) == (
+        "Fail", "Scale: Missing, Dividend record: Missing, Earnings stability: Missing"
+    )
+
+
 if __name__ == "__main__":
     test_slow_band()
     test_stalwart_band_tightened()
@@ -125,4 +152,7 @@ if __name__ == "__main__":
     test_asset_play_needs_fortress()
     test_unclassified_without_growth()
     test_provisional_bands_tightened_in_metrics()
+    test_stalwart_gate_trow_fails_scale_only()
+    test_stalwart_gate_deck_filed_archetype()
+    test_stalwart_gate_inclusive_thresholds_and_missing_inputs()
     print("ALL LYNCH CATEGORY TESTS PASSED")

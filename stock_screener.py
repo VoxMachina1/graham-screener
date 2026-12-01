@@ -19,6 +19,7 @@ GitHub Actions setup:
 import os
 import json
 import logging
+import math
 import requests
 import pandas as pd
 from pathlib import Path
@@ -56,6 +57,8 @@ GRAHAM_MIN_SALES_USD          = 650_000_000   # $100M (1974) inflation-adjusted
 GRAHAM_MIN_UTILITY_ASSETS_USD = 325_000_000   # $50M (1974) inflation-adjusted
 MIN_POSITIVE_EPS_YRS = 10    # literal Graham: no deficit in any of the last 10 years
 MIN_DIV_YEARS       = 20     # literal Graham: uninterrupted dividends for 20 years
+STALWART_MARKET_CAP_FLOOR_USD = 50_000_000_000
+STALWART_MIN_POSITIVE_EPS_YEARS = 9
 MIN_EPS_GROWTH_10Y  = 33.0   # cumulative % EPS growth over 10 years (~3%/yr)
 MAX_PE_GRAHAM       = 15.0   # P/E ≤ 15 (based on 3-yr avg EPS)
 MAX_PB_GRAHAM       = 1.5    # P/B ≤ 1.5
@@ -1412,21 +1415,58 @@ def _compute_roic(ebit, total_debt, equity, cash) -> float | None:
     return ebit * (1 - 0.21) / invested * 100
 
 
-def _compute_shareholder_yield(div_yield, shares_now, shares_prev) -> tuple:
-    """
-    Compute shareholder yield and a partial flag.
-    div_yield is already a whole-number percent (e.g. 1.5 = 1.5%).
-    net_buyback_yield = (shares_prev - shares_now) / shares_prev * 100
-    Returns (shareholder_yield, partial_flag) where partial_flag is True when
-    net_buyback_yield is None (div-only fallback).
-    internal — for tests only.
-    """
-    net_buyback = None
-    if shares_now is not None and shares_prev is not None and shares_prev > 0:
-        net_buyback = (shares_prev - shares_now) / shares_prev * 100
-    partial_flag = net_buyback is None
-    total = (div_yield or 0.0) + (net_buyback if net_buyback is not None else 0.0)
-    return (total, partial_flag)
+def _stalwart_character_gate(
+    market_cap_usd, div_record, positive_eps_years, *,
+    market_cap_floor=STALWART_MARKET_CAP_FLOOR_USD,
+    min_positive_eps_years=STALWART_MIN_POSITIVE_EPS_YEARS,
+) -> tuple[str, str]:
+    """Evaluate the three construction criteria on already-computed inputs."""
+    legs = (
+        ("Scale", market_cap_usd, market_cap_floor),
+        ("Dividend record", div_record, 1),
+        ("Earnings stability", positive_eps_years, min_positive_eps_years),
+    )
+    statuses = []
+    for name, value, minimum in legs:
+        value = _safe_float(value)
+        if value is None or not math.isfinite(value):
+            status = "Missing"
+        else:
+            status = "Pass" if value >= minimum else "Fail"
+        statuses.append((name, status))
+    gate = "Pass" if all(status == "Pass" for _, status in statuses) else "Fail"
+    return gate, ", ".join(f"{name}: {status}" for name, status in statuses)
+
+
+def _net_common_stock_issuance_ttm(quarterly_cashflow: pd.DataFrame | None) -> float | None:
+    """Sum the latest four consecutive quarters of the reported net issuance line."""
+    label = "Net Common Stock Issuance"
+    if quarterly_cashflow is None or label not in quarterly_cashflow.index:
+        return None
+    latest = quarterly_cashflow.sort_index(axis=1, ascending=False).iloc[:, :4]
+    dates = pd.to_datetime(latest.columns, errors="coerce")
+    if len(dates) != 4 or dates.hasnans:
+        return None
+    # Allow 52/53-week fiscal calendars as well as calendar-quarter ends.
+    if not all(70 <= (later - earlier).days <= 110
+               for later, earlier in zip(dates, dates[1:])):
+        return None
+    values = [_safe_float(value) for value in latest.loc[label]]
+    if any(value is None or not math.isfinite(value) for value in values):
+        return None
+    return sum(values)
+
+
+def _compute_shareholder_yield(div_yield, net_issuance_ttm, market_cap) -> tuple:
+    """Return (total yield %, partial flag, net buyback yield %)."""
+    div_yield = div_yield or 0.0
+    issuance = _safe_float(net_issuance_ttm)
+    cap = _safe_float(market_cap)
+    if (issuance is None or not math.isfinite(issuance)
+            or cap is None or not math.isfinite(cap) or cap <= 0):
+        return div_yield, True, None
+    net_buyback = -issuance / cap * 100
+    return div_yield + net_buyback, False, net_buyback
 
 
 def _compute_piotroski(
@@ -1975,7 +2015,7 @@ def get_yf_price_and_history(ticker: str) -> dict:
         "annual_eps":         [],
         "annual_dividends":   [],
         "splits":             [],    # [(ex-date "YYYY-MM-DD", ratio new/old)] from actions
-        "div_paid_years":     set(),  # calendar years with total DPS > 0, from actions
+        "div_paid_years":     None,  # calendar years with DPS > 0, or unavailable
         # Phase 6 additions
         "sector":             None,
         "dist_52w_high":      None,
@@ -1984,6 +2024,7 @@ def get_yf_price_and_history(ticker: str) -> dict:
         "weeks_since_52w_low": None,
         "weeks_since_5y_low":  None,
         "short_history":      False,
+        "net_issuance_ttm":   None,
         "ocf":                None,
         "capex":              None,
         "ebit":               None,
@@ -2075,6 +2116,11 @@ def get_yf_price_and_history(ticker: str) -> dict:
                         y = idx.year
                         paid[y] = paid.get(y, 0.0) + float(val)
                     result["div_paid_years"] = {y for y, tot in paid.items() if tot > 0}
+            if result["div_paid_years"] is None:
+                # yfinance drops the Dividends column from actions for nonpayers.
+                history = t.history(period="max", actions=True)
+                if not history.empty and "Dividends" in history and history["Dividends"].eq(0).all():
+                    result["div_paid_years"] = set()
         except Exception:
             pass  # enhancements only; the core data stands without them
 
@@ -2097,6 +2143,11 @@ def get_yf_price_and_history(ticker: str) -> dict:
         if cf is not None and not cf.empty:
             result["ocf"]   = _yf_row(cf, OCF_LABELS)
             result["capex"] = _yf_row(cf, CAPEX_LABELS)
+
+        try:
+            result["net_issuance_ttm"] = _net_common_stock_issuance_ttm(t.quarterly_cashflow)
+        except Exception as exc:
+            log.warning(f"{ticker}: quarterly cash flow unavailable for shareholder yield ({exc})")
 
         # ── Balance sheet — debt, cash, equity, shares ──────────────────
         bs = t.balance_sheet
@@ -2252,10 +2303,14 @@ def get_combined_data(ticker: str) -> dict:
 
     # Shareholder yield — div_yield computed as whole-number percent (matches DivYield_Pct)
     div_yield_pct = (float(ttm_dps) / float(price) * 100.0) if (price and ttm_dps) else 0.0
-    shareholder_yield, sh_partial = _compute_shareholder_yield(
+    usd_inputs = all(
+        str(yf_data.get(field)).strip().upper() == "USD"
+        for field in ("price_currency", "financial_currency")
+    )
+    shareholder_yield, sh_partial, net_buyback_yield = _compute_shareholder_yield(
         div_yield=div_yield_pct,
-        shares_now=yf_data["shares_now"],
-        shares_prev=yf_data["shares_prev"],
+        net_issuance_ttm=yf_data.get("net_issuance_ttm"),
+        market_cap=mkt_cap if usd_inputs else None,
     )
 
     return {
@@ -2268,7 +2323,7 @@ def get_combined_data(ticker: str) -> dict:
         "tangible_capital": tangible_capital,
         "annual_eps":       yf_data["annual_eps"],      # short yfinance history (Lynch anchor)
         "sec_eps_series":   sec_eps,                    # split-adjusted SEC {fiscal_year: EPS} or None
-        "div_paid_years":   yf_data.get("div_paid_years") or set(),
+        "div_paid_years":   yf_data.get("div_paid_years"),
         "annual_dividends": yf_data["annual_dividends"],
         "ttm_eps":          ttm_eps,
         "ttm_dps":          ttm_dps,
@@ -2313,6 +2368,7 @@ def get_combined_data(ticker: str) -> dict:
         "roic":                  roic,
         "roc_book":              roc_book,
         "shareholder_yield":     shareholder_yield,
+        "net_buyback_yield":      net_buyback_yield,
         "shareholder_yield_partial": sh_partial,
         # Phase 7 additions — raw statement DataFrames for Piotroski/Altman (D-05)
         "income_stmt_df":        yf_data["income_stmt_df"],
@@ -2877,6 +2933,10 @@ def process_ticker(ticker: str, aaa_yield: float, risk_free_rate: float | None =
     # --- Fetch all data (yfinance price + history, Finnhub fundamentals) ---
     fund = get_combined_data(ticker)
     row["Provider_Finnhub_OK"] = bool(fund.get("finnhub_ok"))
+    div_paid_years = fund.get("div_paid_years")
+    row["div_paid_years"] = sorted(div_paid_years) if div_paid_years is not None else None
+    row["Stalwart_Gate"] = "NA"
+    row["Stalwart_Gate_Detail"] = "NA"
 
     # ── Price ───────────────────────────────────────────────────────
     price = fund["price"]
@@ -3279,6 +3339,12 @@ def process_ticker(ticker: str, aaa_yield: float, risk_free_rate: float | None =
     )
     row["Lynch_Category"] = lynch_cat
     row["Lynch_Category_Detail"] = lynch_cat_detail
+    if lynch_cat == "Stalwart":
+        row["Stalwart_Gate"], row["Stalwart_Gate_Detail"] = _stalwart_character_gate(
+            fund.get("market_cap_usd"),
+            ds["Div_Record"] if div_paid_years is not None else None,
+            ds["EPS_Positive_Years_10"],
+        )
     fv_gd = row.get("Lynch_FV_GplusD")
     if fv_gd:
         row["Lynch_BuyPrice"] = round(fv_gd * LYNCH_DISCOUNT[lynch_cat], 2) \
@@ -3350,6 +3416,7 @@ def process_ticker(ticker: str, aaa_yield: float, risk_free_rate: float | None =
     row["Tangible_Capital_Raw"]   = _r2(fund.get("tangible_capital"))
     row["MarketCap_USD"]          = _r2(fund.get("market_cap_usd"))
     row["Shareholder_Yield_Pct"]  = _r2(fund["shareholder_yield"])
+    row["Net_Buyback_Yield_Pct"]   = _r2(fund.get("net_buyback_yield"))
     row["shareholder_yield_partial"] = fund["shareholder_yield_partial"]
 
     # ── Show? — at least one Buy signal ─────────────────────────────
