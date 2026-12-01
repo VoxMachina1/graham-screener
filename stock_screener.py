@@ -3740,7 +3740,10 @@ if __name__ == "__main__":
         valid = len(cf.columns) == 4 and line in cf.index and cf.loc[line].notna().all()
         net = float(cf.loc[line].sum()) if valid else None
         buyback = -net / r["MarketCap_USD"] * 100 if valid else None
-        old = r["Shareholder_Yield_Pct"] - r["DivYield_Pct"]
+        bs = ticker.balance_sheet
+        shares = next((bs.loc[label].iloc[:2] for label in SHARES_LABELS if label in bs.index), None)
+        old = (float(shares.iloc[1]) - float(shares.iloc[0])) / float(shares.iloc[1]) * 100 if shares is not None else None
+        print("shares", symbol, shares.to_dict() if shares is not None else None, flush=True)
         print(symbol, [str(d.date()) for d in cf.columns], net, old, buyback, r["DivYield_Pct"] + (buyback or 0), flush=True)
     with ThreadPoolExecutor(max_workers=5) as pool:
         list(pool.map(probe, ["AAPL", "DECK", "TROW", "MSFT", "XOM"]))
