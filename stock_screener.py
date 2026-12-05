@@ -2252,10 +2252,12 @@ def get_combined_data(ticker: str) -> dict:
         ttm_eps = valid[-1] if valid else None
 
     # ── EPS growth — Finnhub pre-calculated CAGR ────────────────────
-    # Prefer 5Y, fall back to 3Y, then compute from history
+    # Prefer 5Y, fall back to 3Y, then compute from history.
+    # Finnhub /stock/metric returns epsGrowth5Y / epsGrowth3Y ALREADY in
+    # percentage points (e.g., 11.5 = 11.5%, NOT 0.115). Do NOT multiply by 100.
     growth_pct = _safe_float(fh.get("epsGrowth5Y") or fh.get("epsGrowth3Y"))
     if growth_pct is not None:
-        growth_pct = round(growth_pct * 100, 4)  # Finnhub returns decimal fraction (0.15 = 15%)
+        growth_pct = round(growth_pct, 4)
 
     # ── Dividends per share ─────────────────────────────────────────
     ttm_dps = _safe_float(fh.get("dividendPerShareAnnual") or fh.get("dividendPerShareTTM")) or 0.0
