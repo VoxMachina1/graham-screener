@@ -2183,6 +2183,36 @@ def get_yf_price_and_history(ticker: str) -> dict:
     return result
 
 
+def _resolve_annual_eps(
+    yf_annual_eps: list | None,
+    sec_eps_series: dict[int, float] | None,
+    max_years: int = 5,
+) -> list[float]:
+    """Return oldest->newest annual EPS series for Lynch/growth anchoring.
+
+    Prefers yfinance's income-statement EPS history when >= 2 finite points
+    exist. When yfinance income_stmt fails or returns empty (as observed on the
+    2026-12-02 Actions run 282af1c), falls back to the split-adjusted SEC EDGAR
+    annual EPS series (last `max_years` fiscal years) so Growth_g_Pct,
+    Lynch_Category, and Stalwart_Gate do not collapse to 518 NA.
+    """
+    yf_clean = [
+        float(e) for e in (yf_annual_eps or [])
+        if e is not None and e == e
+    ]
+    if len(yf_clean) >= 2:
+        return yf_clean
+    if sec_eps_series:
+        years = sorted(
+            y for y, v in sec_eps_series.items()
+            if v is not None and v == v
+        )
+        sec_clean = [float(sec_eps_series[y]) for y in years[-max_years:]]
+        if len(sec_clean) >= 2:
+            return sec_clean
+    return yf_clean
+
+
 def get_combined_data(ticker: str) -> dict:
     """
     Merge yfinance (price, EPS history) and Finnhub (current fundamentals).
@@ -2222,10 +2252,12 @@ def get_combined_data(ticker: str) -> dict:
         ttm_eps = valid[-1] if valid else None
 
     # ── EPS growth — Finnhub pre-calculated CAGR ────────────────────
-    # Prefer 5Y, fall back to 3Y, then compute from history
+    # Prefer 5Y, fall back to 3Y, then compute from history.
+    # Finnhub /stock/metric returns epsGrowth5Y / epsGrowth3Y ALREADY in
+    # percentage points (e.g., 11.5 = 11.5%, NOT 0.115). Do NOT multiply by 100.
     growth_pct = _safe_float(fh.get("epsGrowth5Y") or fh.get("epsGrowth3Y"))
     if growth_pct is not None:
-        growth_pct = round(growth_pct * 100, 4)  # Finnhub returns decimal fraction (0.15 = 15%)
+        growth_pct = round(growth_pct, 4)
 
     # ── Dividends per share ─────────────────────────────────────────
     ttm_dps = _safe_float(fh.get("dividendPerShareAnnual") or fh.get("dividendPerShareTTM")) or 0.0
@@ -2321,7 +2353,7 @@ def get_combined_data(ticker: str) -> dict:
         "ebit":             yf_data["ebit"],
         "enterprise_value": enterprise_value,
         "tangible_capital": tangible_capital,
-        "annual_eps":       yf_data["annual_eps"],      # short yfinance history (Lynch anchor)
+        "annual_eps":       _resolve_annual_eps(yf_data["annual_eps"], sec_eps),  # yfinance, SEC EDGAR 5Y fallback
         "sec_eps_series":   sec_eps,                    # split-adjusted SEC {fiscal_year: EPS} or None
         "div_paid_years":   yf_data.get("div_paid_years"),
         "annual_dividends": yf_data["annual_dividends"],
@@ -3668,6 +3700,19 @@ def _validate_output_dataframe(df: pd.DataFrame) -> dict:
         raise ValueError(
             f"FCFF DCF output contains {invalid_terminal_count} invalid terminal-value shares"
         )
+
+    if total_rows >= 50 and "EPS_Annual" in df.columns:
+        non_empty_eps = int(
+            df["EPS_Annual"].apply(
+                lambda v: isinstance(v, str) and v.strip() not in ("", "[]", "None", "nan")
+            ).sum()
+        )
+        eps_fraction = non_empty_eps / total_rows
+        if eps_fraction < 0.30:
+            raise ValueError(
+                f"EPS_Annual history collapsed: only {non_empty_eps}/{total_rows} "
+                f"({eps_fraction:.1%}) rows populated (minimum 30.0%)"
+            )
 
     return {
         "total_rows": total_rows,
