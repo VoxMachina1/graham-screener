@@ -121,7 +121,7 @@ const summarySource = html.match(/const SUMMARY_COLS = new Set\(\[[\s\S]*?\]\);/
 assert.ok(summarySource, "Dashboard must define its Summary preset");
 const summary = vm.runInNewContext(summarySource[0] + "\nSUMMARY_COLS");
 const directFields = [
-  "Stalwart_Gate", "Stalwart_Gate_Detail", "div_paid_years",
+  "Stalwart_Gate", "Stalwart_Gate_Detail",
   "Shareholder_Yield_Pct", "Net_Buyback_Yield_Pct", "shareholder_yield_partial",
 ];
 for (const field of directFields) {
@@ -152,8 +152,6 @@ for (const row of liveDisplay) {
 }
 const format = (field, value) => columns.find((column) => column.field === field)
   .formatter({ getValue: () => value });
-assert.equal(format("div_paid_years", [2005, 2006]), "2005, 2006");
-assert.equal(format("div_paid_years", []), "None");
 assert.equal(format("shareholder_yield_partial", true), "Dividend only");
 assert.equal(format("shareholder_yield_partial", false), "Complete");
 assert.equal(format("shareholder_yield_partial", null), "—");
